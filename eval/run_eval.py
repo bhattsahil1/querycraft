@@ -6,7 +6,7 @@ Usage:
     uv run python eval/run_eval.py --limit 10 --no-evidence
     uv run python eval/run_eval.py --split test --allow-test         # final numbers only
 
-Writes results/<run-name>/summary.json and predictions.jsonl.
+Writes results/<run-name>/summary.json and predictions.jsonl, and logs the run to MLflow.
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ def main() -> None:
     p.add_argument("--no-evidence", action="store_true", help="leave BIRD's hints out of the prompt")
     p.add_argument("--no-cache", action="store_true", help="ignore cached LLM responses")
     p.add_argument("--allow-test", action="store_true", help="required to evaluate on the test split")
+    p.add_argument("--no-mlflow", action="store_true", help="don't log this run to MLflow")
     args = p.parse_args()
 
     if args.split == "test" and not args.allow_test:
@@ -63,10 +64,16 @@ def main() -> None:
     summary = summarize(records)
     summary["wall_s"] = wall
 
-    out_dir = PROJECT_ROOT / "results" / run_name(cfg)
+    name = run_name(cfg)
+    out_dir = PROJECT_ROOT / "results" / name
     save_run(out_dir, config, summary, records)
     print_summary(summary)
     print(f"\nSaved to {out_dir.relative_to(PROJECT_ROOT)}")
+    if not args.no_mlflow:
+        from querycraft.tracking import log_run  # imported late: MLflow is slow to import
+        run_id = log_run(name, config, summary, out_dir)
+        print(f"Logged to MLflow (run {run_id[:8]}). Browse with: "
+              "uv run mlflow ui --backend-store-uri sqlite:///mlflow.db")
 
 
 def print_summary(s: dict) -> None:
