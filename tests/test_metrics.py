@@ -63,6 +63,17 @@ def test_pred_timeout_and_error_are_distinguished():
     assert compare_results(QueryResult(error="OperationalError: no such column"), gold) is Outcome.PRED_ERROR
 
 
+def test_truncated_gold_is_flagged_not_compared():
+    gold = QueryResult(rows=[(1,)], truncated=True)
+    assert compare_results(QueryResult(rows=[(1,)]), gold) is Outcome.GOLD_TRUNCATED
+
+
+def test_default_eval_cap_is_far_above_agent_cap(db_path):
+    # Regression: 19 BIRD gold answers exceed 10k rows; the comparison must not cut them.
+    sql = "WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM c WHERE x < 20000) SELECT x FROM c"
+    assert execution_match(db_path, sql, sql).correct
+
+
 def test_truncated_pred_is_not_a_match():
     gold = QueryResult(rows=[(1,)])
     assert compare_results(QueryResult(rows=[(1,)], truncated=True), gold) is Outcome.PRED_TRUNCATED

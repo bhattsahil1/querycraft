@@ -22,6 +22,13 @@ class Outcome(str, Enum):
     PRED_TIMEOUT = "pred_timeout"
     PRED_TRUNCATED = "pred_truncated"  # hit the row cap, so the result is incomplete
     GOLD_ERROR = "gold_error"  # gold SQL itself failed: a harness/data problem
+    GOLD_TRUNCATED = "gold_truncated"  # gold hit the row cap: comparison would be invalid
+
+
+# Row cap for *comparison*. Deliberately far above the agent-facing cap (QC_SQL_MAX_ROWS):
+# some BIRD gold answers exceed 10k rows. This is only a memory guard against runaway
+# predicted queries (e.g. accidental cross joins).
+EVAL_MAX_ROWS = 1_000_000
 
 
 @dataclass
@@ -44,6 +51,8 @@ def results_match(pred_rows: list[tuple], gold_rows: list[tuple], *, strict: boo
 def compare_results(pred: QueryResult, gold: QueryResult, *, strict: bool = False) -> Outcome:
     if not gold.ok:
         return Outcome.GOLD_ERROR
+    if gold.truncated:
+        return Outcome.GOLD_TRUNCATED
     if not pred.ok:
         return Outcome.PRED_TIMEOUT if pred.error.startswith("Timeout") else Outcome.PRED_ERROR
     if pred.truncated:
@@ -60,7 +69,7 @@ def execution_match(
     *,
     strict: bool = False,
     timeout_s: float = 30.0,
-    max_rows: int = 10_000,
+    max_rows: int = EVAL_MAX_ROWS,
 ) -> Comparison:
     """Run both queries against the same database and compare their results."""
     gold = execute(db_path, gold_sql, timeout_s=timeout_s, max_rows=max_rows)
