@@ -33,6 +33,6 @@ def load_settings() -> Settings:
         sql_max_rows=int(os.getenv("QC_SQL_MAX_ROWS", "10000")),
         llm_provider=os.getenv("QC_LLM_PROVIDER", "anthropic"),
         model_dev=os.getenv("QC_MODEL_DEV", "claude-haiku-5-5"),
-        model_final=os.getenv("QC_MODEL_FINAL", "claude-sonnet-5-5"),
+        model_final=os.getenv("QC_MODEL_FINAL", "claude-opus-5-5"),
         llm_cache=os.getenv("QC_LLM_CACHE", "1") != "0",
     )
