@@ -18,7 +18,9 @@ before/after improvements.
 - **SQLite**: databases (from the benchmark)
 - **MLflow**: experiment tracking + LLM tracing
 - **DSPy**: prompt/program optimization (milestone 4)
-- LLM via API (provider configurable through env vars; never hardcode keys)
+- LLMs: free models only. Local via **Ollama**, optional free hosted tier via Groq.
+  Model strings carry the provider
+  (`ollama/...`, `groq/...`); keys only in `.env`, never hardcoded.
 - pytest for tests
 
 ## Benchmark
@@ -64,15 +66,22 @@ src/querycraft/
   config.py        # settings from env / .env
   db.py            # read-only SQLite access, timeouts, row limits
   metrics.py       # execution-accuracy comparison (BIRD-official set rule + strict mode)
-  schema.py        # schema/sample-row rendering for prompts
-  baseline.py      # M1 single-prompt pipeline
+  benchmark.py     # BIRD loader (Example) and fixed splits
+  schema.py        # schema/sample-row rendering for prompts; list_tables/describe_table
+  llm.py           # complete(messages, model): Ollama/Groq client, disk cache, retries
+  baseline.py      # M1 single-prompt pipeline (versioned prompt, SQL extraction)
+  evaluate.py      # eval loop, outcomes, gold cache, Wilson CI, summaries
   agent/           # M2 LangGraph graph, nodes, state, tools
   dspy_program.py  # M4
   sandbox.py       # M5
+scripts/           # download_bird.py, make_splits.py
 eval/
-  run_eval.py      # CLI: --method --subset --model, logs to MLflow
-  analyze.py       # failure categorisation
-data/              # benchmark files (gitignored)
+  run_eval.py      # CLI: --method --split --model [--limit --no-evidence --allow-test]
+  verify_gold.py   # harness check: gold self-match must be 100%
+  splits/          # committed question-ID lists (train/dev/test)
+  analyze.py       # failure categorisation (M3)
+data/              # benchmark files and caches (gitignored)
+results/           # per-run summary.json + predictions.jsonl (gitignored)
 docs/
 tests/
 ```
