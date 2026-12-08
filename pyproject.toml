@@ -8,7 +8,6 @@ authors = [
 ]
 requires-python = ">=3.11"
 dependencies = [
-    "anthropic>=2.18.0",
     "mlflow>=3.18.0",
     "python-dotenv>=1.2.4",
 ]
