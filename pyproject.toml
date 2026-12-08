@@ -1,0 +1,24 @@
+[project]
+name = "querycraft"
+version = "0.1.0"
+description = "A text-to-SQL data-analysis agent with a rigorous execution-accuracy eval harness"
+readme = "README.md"
+authors = [
+    { name = "Sahil", email = "42675395+bhattsahil1@users.noreply.github.com" }
+]
+requires-python = ">=3.11"
+dependencies = [
+    "python-dotenv>=1.2.4",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.13,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
