@@ -3,7 +3,26 @@
 A text-to-SQL data-analysis agent built with LangGraph, evaluated on the BIRD benchmark
 by execution accuracy, with cost and latency tracked per question.
 
-> Work in progress. Results table, architecture diagram and reproduction steps will land here.
+> Work in progress: M1 (baseline) done; the LangGraph agent (M2) is next.
+
+## Results so far (BIRD dev subset, 100 questions)
+
+All models are free and run locally through [Ollama](https://ollama.com). Baseline = one prompt
+(full schema + 3 sample rows per table + BIRD hint + question), one LLM call, no retries.
+
+| Method | Model | Execution accuracy | 95% CI | SQL errors | Latency p50 | Cost |
+|---|---|---|---|---|---|---|
+| Baseline (prompt v1) | Qwen2.5-Coder 3B | 41.0% | 31.9–50.8% | 29 | 1.5 s | $0 |
+| Baseline (prompt v1) | Qwen2.5-Coder 7B | **58.0%** | 48.2–67.2% | 6 | 12.2 s | $0 |
+
+- **7B vs 3B: +17 points, significant** on a paired test (McNemar exact p = 0.005; 25 questions
+  only the 7B solved, 8 only the 3B solved).
+- Most of the gain is **valid SQL**: invalid queries fell from 29 to 6 (the 3B's errors were mostly
+  `no such column`, 21 of 29). Wrong-but-valid answers rose slightly (30 to 36).
+- The 7B is ~8x slower on a 4 GB laptop GPU, where it only partly fits.
+
+Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`), then
+`uv run python eval/compare_runs.py results/<run A> results/<run B>`.
 
 ## Setup
 

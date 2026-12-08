@@ -97,7 +97,9 @@ tests/
 ## Current status
 - [x] M0 Setup (2026-12-08): BIRD dev downloaded; FK indexes + ANALYZE added; fixed
   splits (train 934 / dev 100 / test 500); gold self-match 1534/1534. See README methodology.
-- [ ] M1 Baseline
+- [x] M1 Baseline (2026-12-08): free local models via Ollama. Dev-100, prompt v1:
+  Qwen2.5-Coder 3B 41.0% (29 SQL errors), 7B 58.0% (6 SQL errors); McNemar p = 0.005.
+  Runs logged to MLflow; paired comparison in eval/compare_runs.py.
 - [ ] M2 LangGraph agent
 - [ ] M3 Failure analysis
 - [ ] M4 DSPy optimization
