@@ -34,3 +34,6 @@ llm_cache/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Experiment outputs (also logged to MLflow)
+results/

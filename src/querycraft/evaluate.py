@@ -1,0 +1,224 @@
+"""Evaluation loop: run a method over examples, score each prediction, summarise.
+
+The CLI lives in eval/run_eval.py; everything testable lives here.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+import pickle
+import statistics
+import subprocess
+import time
+from collections import Counter, defaultdict
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Callable
+
+from querycraft import baseline
+from querycraft.benchmark import Example
+from querycraft.config import PROJECT_ROOT, load_settings
+from querycraft.db import QueryResult, execute
+from querycraft.llm import LLMError
+from querycraft.metrics import EVAL_MAX_ROWS, GOLD_TIMEOUT_S, compare_results
+
+# Each method maps (example, model, use_evidence) -> a Prediction-like object with
+# .sql, .raw_text, .extraction_ok and .llm (an LLMResponse). M2 adds "agent" here.
+METHODS: dict[str, Callable] = {
+    "baseline": lambda ex, model, use_evidence: baseline.predict(ex, model, use_evidence=use_evidence),
+}
+
+# Run-level outcomes on top of metrics.Outcome: the prediction never reached the database.
+NO_SQL = "no_sql"  # reply contained no SQL
+LLM_ERROR = "llm_error"  # the model call itself failed
+
+
+@dataclass
+class RunConfig:
+    method: str
+    model: str
+    split: str
+    use_evidence: bool = True
+    limit: int | None = None
+
+
+# ---------------------------------------------------------------------------------------
+# Gold results (cached: they never change, and a few take minutes)
+# ---------------------------------------------------------------------------------------
+
+def _gold_cache_path(ex: Example) -> Path:
+    digest = hashlib.sha256(ex.gold_sql.encode("utf-8")).hexdigest()[:12]
+    return load_settings().data_dir / "cache" / "gold" / f"{ex.question_id}_{digest}.pkl"
+
+
+def gold_result(ex: Example) -> QueryResult:
+    path = _gold_cache_path(ex)
+    if path.exists():
+        with open(path, "rb") as f:  # our own file, written below: safe to unpickle
+            return pickle.load(f)
+    res = execute(ex.db_path, ex.gold_sql, timeout_s=GOLD_TIMEOUT_S, max_rows=EVAL_MAX_ROWS)
+    if res.ok:  # never cache a failure: it may be a transient timeout
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, "wb") as f:
+            pickle.dump(res, f)
+    return res
+
+
+# ---------------------------------------------------------------------------------------
+# One example
+# ---------------------------------------------------------------------------------------
+
+def evaluate_example(ex: Example, cfg: RunConfig) -> dict:
+    """Predict, execute, compare. Always returns a record; never raises for model failures."""
+    record = {
+        "question_id": ex.question_id,
+        "db_id": ex.db_id,
+        "difficulty": ex.difficulty,
+        "question": ex.question,
+        "evidence": ex.evidence,
+        "gold_sql": ex.gold_sql,
+    }
+    try:
+        pred = METHODS[cfg.method](ex, cfg.model, cfg.use_evidence)
+    except LLMError as e:
+        return {**record, "pred_sql": "", "raw_text": "", "outcome": LLM_ERROR, "correct": False,
+                "error": str(e), "llm": None, "pred_exec_s": 0.0}
+
+    record.update(pred_sql=pred.sql, raw_text=pred.raw_text, llm=asdict(pred.llm))
+    if not pred.extraction_ok:
+        return {**record, "outcome": NO_SQL, "correct": False, "error": "no SQL in reply",
+                "pred_exec_s": 0.0}
+
+    settings = load_settings()
+    pred_res = execute(ex.db_path, pred.sql, timeout_s=settings.sql_timeout_s,
+                       max_rows=EVAL_MAX_ROWS)
+    outcome = compare_results(pred_res, gold_result(ex))
+    return {
+        **record,
+        "outcome": outcome.value,
+        "correct": outcome.value == "match",
+        "error": pred_res.error,
+        "pred_exec_s": round(pred_res.elapsed_s, 4),
+    }
+
+
+# ---------------------------------------------------------------------------------------
+# Summary statistics
+# ---------------------------------------------------------------------------------------
+
+def wilson_ci(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% Wilson score interval for k successes out of n (better than ±1.96·SE at small n)."""
+    if n == 0:
+        return (0.0, 0.0)
+    p = k / n
+    denom = 1 + z**2 / n
+    centre = (p + z**2 / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z**2 / (4 * n**2)) / denom
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def summarize(records: list[dict]) -> dict:
+    n = len(records)
+    k = sum(r["correct"] for r in records)
+    lo, hi = wilson_ci(k, n)
+
+    by_diff: dict[str, list[bool]] = defaultdict(list)
+    for r in records:
+        by_diff[r["difficulty"]].append(r["correct"])
+    order = ["simple", "moderate", "challenging"]
+    difficulty = {
+        d: {"n": len(v), "correct": sum(v), "accuracy": sum(v) / len(v)}
+        for d in sorted(by_diff, key=lambda d: order.index(d) if d in order else 99)
+        for v in [by_diff[d]]
+    }
+
+    llm = [r["llm"] for r in records if r["llm"]]
+    latencies = [x["latency_s"] for x in llm]
+    return {
+        "n": n,
+        "correct": k,
+        "accuracy": k / n if n else 0.0,
+        "accuracy_ci95": [lo, hi],
+        "by_difficulty": difficulty,
+        "outcomes": dict(Counter(r["outcome"] for r in records).most_common()),
+        "prompt_tokens": sum(x["prompt_tokens"] for x in llm),
+        "completion_tokens": sum(x["completion_tokens"] for x in llm),
+        "latency_mean_s": statistics.mean(latencies) if latencies else 0.0,
+        "latency_p50_s": statistics.median(latencies) if latencies else 0.0,
+        "latency_p90_s": _percentile(latencies, 0.9),
+        "model_load_s": sum(x["load_s"] for x in llm),
+        "cached_llm_calls": sum(x["cached"] for x in llm),
+        "truncated_prompts": sum(x["input_may_be_truncated"] for x in llm),
+        "cut_off_answers": sum(x["finish_reason"] == "length" for x in llm),
+        "cost_usd": 0.0,  # free/local models; hosted paid models would fill this in
+    }
+
+
+def _percentile(values: list[float], q: float) -> float:
+    if not values:
+        return 0.0
+    s = sorted(values)
+    return s[min(len(s) - 1, int(q * len(s)))]
+
+
+# ---------------------------------------------------------------------------------------
+# Whole run
+# ---------------------------------------------------------------------------------------
+
+def git_state() -> dict:
+    def git(*args: str) -> str:
+        try:
+            return subprocess.run(["git", *args], cwd=PROJECT_ROOT, capture_output=True,
+                                  text=True, check=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            return ""
+    return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
+
+
+def run_config_record(cfg: RunConfig, n: int) -> dict:
+    from querycraft.llm import DEFAULT_SEED, OLLAMA_NUM_CTX
+    return {
+        **asdict(cfg),
+        "n_examples": n,
+        "prompt_version": baseline.PROMPT_VERSION,
+        "prompt_fingerprint": baseline.prompt_fingerprint(),
+        "seed": DEFAULT_SEED,
+        "ollama_num_ctx": OLLAMA_NUM_CTX,
+        "git": git_state(),
+        "started_at": datetime.now().isoformat(timespec="seconds"),
+    }
+
+
+def run(examples: list[Example], cfg: RunConfig,
+        progress: Callable[[int, int, dict], None] | None = None) -> tuple[list[dict], float]:
+    """Evaluate examples in question-ID order. Returns (records, wall-clock seconds)."""
+    ordered = sorted(examples, key=lambda e: e.question_id)
+    if cfg.limit:
+        ordered = ordered[: cfg.limit]
+    start = time.perf_counter()
+    records = []
+    for i, ex in enumerate(ordered, 1):
+        rec = evaluate_example(ex, cfg)
+        records.append(rec)
+        if progress:
+            progress(i, len(ordered), rec)
+    return records, time.perf_counter() - start
+
+
+def save_run(out_dir: Path, config: dict, summary: dict, records: list[dict]) -> None:
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "summary.json").write_text(
+        json.dumps({"config": config, "summary": summary}, indent=2), encoding="utf-8")
+    with open(out_dir / "predictions.jsonl", "w", encoding="utf-8") as f:
+        for r in records:
+            f.write(json.dumps(r, ensure_ascii=False) + "\n")
+
+
+def run_name(cfg: RunConfig) -> str:
+    model = cfg.model.replace("/", "_").replace(":", "-")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    suffix = "" if cfg.use_evidence else "_noevidence"
+    return f"{stamp}_{cfg.method}_{model}_{cfg.split}{suffix}"
