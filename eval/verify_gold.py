@@ -4,7 +4,7 @@ Anything below 100% is a harness, data or limit problem, not a model problem.
 Also reports gold-result statistics that affect how accuracy should be read
 (e.g. questions whose gold answer is empty, which any empty prediction would "solve").
 
-Usage:  uv run python eval/verify_gold.py [--split dev] [--workers 8] [--timeout 60]
+Usage:  uv run python eval/verify_gold.py [--split dev] [--workers 8] [--timeout 180]
 """
 
 from __future__ import annotations
@@ -17,21 +17,25 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from querycraft.benchmark import bird_dev_dir, load_bird_dev, load_split
-from querycraft.metrics import execution_match
+from querycraft.metrics import GOLD_TIMEOUT_S, execution_match
 
 
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", choices=["train", "dev", "test", "all"], default="all")
     parser.add_argument("--workers", type=int, default=8)
-    parser.add_argument("--timeout", type=float, default=60.0)
+    parser.add_argument("--timeout", type=float, default=GOLD_TIMEOUT_S)
     args = parser.parse_args()
 
     examples = load_bird_dev() if args.split == "all" else load_split(args.split)
     print(f"Checking {len(examples)} gold queries ({args.split}) with {args.workers} workers...")
 
     def check(ex):
-        cmp = execution_match(ex.db_path, ex.gold_sql, ex.gold_sql, timeout_s=args.timeout)
+        # The "prediction" here is the gold query itself, so both sides get the gold budget.
+        cmp = execution_match(
+            ex.db_path, ex.gold_sql, ex.gold_sql,
+            timeout_s=args.timeout, gold_timeout_s=args.timeout,
+        )
         return ex, cmp
 
     start = time.perf_counter()

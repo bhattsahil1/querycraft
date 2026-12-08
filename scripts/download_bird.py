@@ -1,4 +1,4 @@
-"""Download and unpack the BIRD dev set into data/bird/dev.
+"""Download and unpack the BIRD dev set into data/bird/dev, then add FK indexes.
 
 Usage:  uv run python scripts/download_bird.py
 
@@ -10,7 +10,9 @@ Resulting layout:
 
 from __future__ import annotations
 
+import json
 import shutil
+import sqlite3
 import sys
 import urllib.request
 import zipfile
@@ -45,13 +47,48 @@ def extract(zip_path: Path, out_dir: Path) -> None:
         zf.extractall(out_dir)  # zipfile strips absolute paths and '..' components
 
 
+def add_fk_indexes(dev_dir: Path) -> None:
+    """Index every column BIRD declares as part of a foreign key, then ANALYZE.
+
+    BIRD ships its databases without indexes, which makes a few gold queries take
+    minutes (one never finishes). Indexes change speed, not results. The rule is
+    generic (schema-declared FK columns only) so it is not tuned to any gold query.
+    Idempotent: safe to re-run.
+    """
+    with open(dev_dir / "dev_tables.json", encoding="utf-8") as f:
+        schemas = json.load(f)
+    for schema in schemas:
+        db_id = schema["db_id"]
+        cols = set()
+        for a, b in schema["foreign_keys"]:
+            for ci in (a, b):
+                ti, cname = schema["column_names_original"][ci]
+                cols.add((schema["table_names_original"][ti], cname))
+        db_path = dev_dir / "dev_databases" / db_id / f"{db_id}.sqlite"
+        conn = sqlite3.connect(db_path)
+        try:
+            for table, col in sorted(cols):
+                name = f"qc_fk_{table}_{col}".replace(" ", "_")
+                conn.execute(f'CREATE INDEX IF NOT EXISTS "{name}" ON "{table}"("{col}")')
+            conn.execute("ANALYZE")
+            conn.commit()
+        finally:
+            conn.close()
+        print(f"  {db_id}: {len(cols)} FK columns indexed")
+
+
 def main() -> None:
     bird_dir = load_settings().data_dir / "bird"
     dev_dir = bird_dir / "dev"
-    if (dev_dir / "dev.json").exists() and (dev_dir / "dev_databases").is_dir():
-        print(f"BIRD dev already set up at {dev_dir}")
-        return
+    if not ((dev_dir / "dev.json").exists() and (dev_dir / "dev_databases").is_dir()):
+        fetch_and_unpack(bird_dir, dev_dir)
+    else:
+        print(f"BIRD dev already downloaded at {dev_dir}")
+    print("Adding foreign-key indexes + ANALYZE")
+    add_fk_indexes(dev_dir)
 
+
+def fetch_and_unpack(bird_dir: Path, dev_dir: Path) -> None:
     raw_dir = bird_dir / "raw"
     raw_dir.mkdir(parents=True, exist_ok=True)
     outer_zip = raw_dir / "dev.zip"
@@ -84,7 +121,7 @@ def main() -> None:
     shutil.rmtree(unpack_dir)
     shutil.rmtree(dev_dir / "__MACOSX", ignore_errors=True)  # macOS zip junk
     dbs = sorted(p.name for p in (dev_dir / "dev_databases").iterdir() if p.is_dir())
-    print(f"Done. {len(dbs)} databases in {dev_dir / 'dev_databases'}:")
+    print(f"Unpacked {len(dbs)} databases in {dev_dir / 'dev_databases'}:")
     print("  " + ", ".join(dbs))
 
 

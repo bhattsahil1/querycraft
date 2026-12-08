@@ -30,6 +30,10 @@ class Outcome(str, Enum):
 # predicted queries (e.g. accidental cross joins).
 EVAL_MAX_ROWS = 1_000_000
 
+# Gold SQL gets a longer budget than predictions: one BIRD gold query (q518) takes
+# ~110s even with FK indexes, and a correct answer must not be lost to a harness limit.
+GOLD_TIMEOUT_S = 180.0
+
 
 @dataclass
 class Comparison:
@@ -69,9 +73,13 @@ def execution_match(
     *,
     strict: bool = False,
     timeout_s: float = 30.0,
+    gold_timeout_s: float = GOLD_TIMEOUT_S,
     max_rows: int = EVAL_MAX_ROWS,
 ) -> Comparison:
-    """Run both queries against the same database and compare their results."""
-    gold = execute(db_path, gold_sql, timeout_s=timeout_s, max_rows=max_rows)
+    """Run both queries against the same database and compare their results.
+
+    `timeout_s` limits the predicted query; `gold_timeout_s` limits the gold query.
+    """
+    gold = execute(db_path, gold_sql, timeout_s=gold_timeout_s, max_rows=max_rows)
     pred = execute(db_path, pred_sql, timeout_s=timeout_s, max_rows=max_rows)
     return Comparison(compare_results(pred, gold, strict=strict), pred, gold)

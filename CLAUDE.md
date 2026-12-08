@@ -86,7 +86,8 @@ tests/
 - Write small tests for the metric and DB layer: these must be correct or every number is wrong.
 
 ## Current status
-- [ ] M0 Setup
+- [x] M0 Setup (2026-12-08): BIRD dev downloaded; FK indexes + ANALYZE added; fixed
+  splits (train 934 / dev 100 / test 500); gold self-match 1534/1534. See README methodology.
 - [ ] M1 Baseline
 - [ ] M2 LangGraph agent
 - [ ] M3 Failure analysis
