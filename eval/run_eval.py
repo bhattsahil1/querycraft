@@ -17,6 +17,7 @@ import sys
 
 from querycraft.benchmark import SPLIT_NAMES, load_split
 from querycraft.config import PROJECT_ROOT, load_settings
+from querycraft.llm import split_model
 from querycraft.evaluate import (METHODS, RunConfig, run, run_config_record, run_name, save_run,
                                  summarize)
 
@@ -39,7 +40,8 @@ def main() -> None:
     if args.no_cache:
         os.environ["QC_LLM_CACHE"] = "0"
 
-    cfg = RunConfig(method=args.method, model=args.model, split=args.split,
+    provider, model_name = split_model(args.model)  # "qwen..:3b" and "ollama/qwen..:3b" -> same name
+    cfg = RunConfig(method=args.method, model=f"{provider}/{model_name}", split=args.split,
                     use_evidence=not args.no_evidence, limit=args.limit)
     examples = load_split(args.split)
     n = min(len(examples), args.limit or len(examples))
