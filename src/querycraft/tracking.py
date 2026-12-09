@@ -31,7 +31,8 @@ def _artifact_location(tracking_uri: str) -> str:
 def params_from(config: dict) -> dict:
     keys = ["method", "model", "split", "use_evidence", "limit", "n_examples",
             "prompt_version", "prompt_fingerprint", "seed", "ollama_num_ctx",
-            "max_attempts", "retry_on_empty", "agent_version", "agent_fingerprint"]
+            "max_attempts", "retry_on_empty", "agent_version", "agent_fingerprint",
+            "max_steps", "react_version", "react_fingerprint"]
     return {k: config.get(k) for k in keys}
 
 
@@ -58,6 +59,10 @@ def metrics_from(summary: dict) -> dict[str, float]:
         "retry_helped": summary.get("retry_helped", 0),
         "retry_hurt": summary.get("retry_hurt", 0),
     }
+    if "submitted" in summary:  # ReAct: share of questions where the model chose to submit
+        m["submitted_rate"] = summary["submitted"] / summary["n"] if summary["n"] else 0.0
+        for tool, count in summary.get("tool_calls", {}).items():
+            m[f"tool_calls_{tool}"] = count
     for diff, v in summary["by_difficulty"].items():
         m[f"accuracy_{diff}"] = v["accuracy"]
     for outcome, count in summary["outcomes"].items():

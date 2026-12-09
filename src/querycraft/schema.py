@@ -73,7 +73,7 @@ def table_columns(db_path: str | Path, table: str) -> list[str]:
         conn.close()
 
 
-def _format_value(v: object) -> str:
+def format_value(v: object) -> str:
     if v is None:
         return "NULL"
     s = str(v).replace("\n", " ").replace("\r", " ")
@@ -115,7 +115,7 @@ def describe_table(db_path: str | Path, table: str, *, n_samples: int = 3) -> st
     out = f"CREATE TABLE {quote_ident(table)} (\n" + ",\n".join(lines) + "\n);"
     if samples:
         header = " | ".join(c[1] for c in cols)
-        body = "\n".join(" | ".join(_format_value(v) for v in row) for row in samples)
+        body = "\n".join(" | ".join(format_value(v) for v in row) for row in samples)
         out += f"\n/* {len(samples)} example rows:\n{header}\n{body}\n*/"
     return out
 

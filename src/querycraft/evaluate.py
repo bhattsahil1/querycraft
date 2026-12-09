@@ -35,6 +35,8 @@ class RunConfig:
     # agent only
     max_attempts: int = 3
     retry_on_empty: bool = True
+    # react only
+    max_steps: int = 6
 
 
 def _baseline(ex: Example, cfg: RunConfig):
@@ -47,10 +49,16 @@ def _agent(ex: Example, cfg: RunConfig):
                          max_attempts=cfg.max_attempts, retry_on_empty=cfg.retry_on_empty)
 
 
+def _react(ex: Example, cfg: RunConfig):
+    from querycraft.agent import react  # imported lazily: pulls in LangGraph
+    return react.predict(ex, cfg.model, use_evidence=cfg.use_evidence, max_steps=cfg.max_steps)
+
+
 # Each method maps (example, RunConfig) -> a prediction with .sql, .raw_text,
 # .extraction_ok and .llm (an LLMResponse); multi-step methods may add .n_llm_calls,
-# .attempts (list of {"sql", "status", ...}) and .feedbacks.
-METHODS: dict[str, Callable] = {"baseline": _baseline, "agent": _agent}
+# .attempts (list of {"sql", "status", ...}) and .feedbacks; the ReAct agent has
+# .queries (every SQL it ran, recorded as attempts), .steps (its trace) and .finish.
+METHODS: dict[str, Callable] = {"baseline": _baseline, "agent": _agent, "react": _react}
 
 # Run-level outcomes on top of metrics.Outcome: the prediction never reached the database.
 NO_SQL = "no_sql"  # reply contained no SQL
@@ -99,12 +107,15 @@ def evaluate_example(ex: Example, cfg: RunConfig) -> dict:
         return {**record, "pred_sql": "", "raw_text": "", "outcome": LLM_ERROR, "correct": False,
                 "first_outcome": LLM_ERROR, "first_correct": False, "error": str(e),
                 "llm": None, "n_llm_calls": 0, "attempts": None, "feedbacks": None,
-                "pred_exec_s": 0.0}
+                "steps": None, "finish": None, "pred_exec_s": 0.0}
 
     attempts = getattr(pred, "attempts", None)
+    if attempts is None:
+        attempts = getattr(pred, "queries", None)
     record.update(pred_sql=pred.sql, raw_text=pred.raw_text, llm=asdict(pred.llm),
                   n_llm_calls=getattr(pred, "n_llm_calls", 1), attempts=attempts,
-                  feedbacks=getattr(pred, "feedbacks", None))
+                  feedbacks=getattr(pred, "feedbacks", None),
+                  steps=getattr(pred, "steps", None), finish=getattr(pred, "finish", None))
     if not pred.extraction_ok:
         return {**record, "outcome": NO_SQL, "correct": False, "first_outcome": NO_SQL,
                 "first_correct": False, "error": "no SQL in reply", "pred_exec_s": 0.0}
@@ -169,6 +180,12 @@ def summarize(records: list[dict]) -> dict:
     latencies = [x["latency_s"] for x in llm]
     calls = [r.get("n_llm_calls", 1) for r in records]
     first = [r.get("first_correct", r["correct"]) for r in records]
+    extra = {}
+    if any(r.get("steps") for r in records):  # ReAct: how did the agent spend its steps?
+        extra["submitted"] = sum(r.get("finish") == "submitted" for r in records)
+        extra["tool_calls"] = dict(Counter(
+            s["action"] or "no_action" for r in records for s in (r.get("steps") or [])
+        ).most_common())
     return {
         "n": n,
         "correct": k,
@@ -192,6 +209,7 @@ def summarize(records: list[dict]) -> dict:
         "first_attempt_accuracy": sum(first) / n if n else 0.0,
         "retry_helped": sum(1 for r, f in zip(records, first) if r["correct"] and not f),
         "retry_hurt": sum(1 for r, f in zip(records, first) if f and not r["correct"]),
+        **extra,
     }
 
 
@@ -228,11 +246,17 @@ def run_config_record(cfg: RunConfig, n: int) -> dict:
         "git": git_state(),
         "started_at": datetime.now().isoformat(timespec="seconds"),
     }
+    # Method-specific settings mean nothing for other methods: don't record misleading values.
     if cfg.method == "agent":
         from querycraft.agent import AGENT_VERSION, agent_fingerprint
         record.update(agent_version=AGENT_VERSION, agent_fingerprint=agent_fingerprint())
-    else:  # agent-only settings mean nothing for other methods; don't record misleading values
+    else:
         record.update(max_attempts=None, retry_on_empty=None)
+    if cfg.method == "react":
+        from querycraft.agent.react import REACT_VERSION, react_fingerprint
+        record.update(react_version=REACT_VERSION, react_fingerprint=react_fingerprint())
+    else:
+        record.update(max_steps=None)
     return record
 
 
@@ -267,4 +291,6 @@ def run_name(cfg: RunConfig) -> str:
     suffix = "" if cfg.use_evidence else "_noevidence"
     if cfg.method == "agent":
         suffix += f"_a{cfg.max_attempts}" + ("" if cfg.retry_on_empty else "_noempty")
+    if cfg.method == "react":
+        suffix += f"_s{cfg.max_steps}"
     return f"{stamp}_{cfg.method}_{model}_{cfg.split}{suffix}"

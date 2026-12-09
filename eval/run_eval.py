@@ -36,6 +36,7 @@ def main() -> None:
     p.add_argument("--max-attempts", type=int, default=3, help="agent: max SQL attempts per question")
     p.add_argument("--no-retry-empty", action="store_true",
                    help="agent: accept empty results instead of retrying")
+    p.add_argument("--max-steps", type=int, default=6, help="react: max model calls per question")
     args = p.parse_args()
 
     if args.split == "test" and not args.allow_test:
@@ -46,7 +47,8 @@ def main() -> None:
     provider, model_name = split_model(args.model)  # "qwen..:3b" and "ollama/qwen..:3b" -> same name
     cfg = RunConfig(method=args.method, model=f"{provider}/{model_name}", split=args.split,
                     use_evidence=not args.no_evidence, limit=args.limit,
-                    max_attempts=args.max_attempts, retry_on_empty=not args.no_retry_empty)
+                    max_attempts=args.max_attempts, retry_on_empty=not args.no_retry_empty,
+                    max_steps=args.max_steps)
     examples = load_split(args.split)
     n = min(len(examples), args.limit or len(examples))
     config = run_config_record(cfg, n)
@@ -58,6 +60,9 @@ def main() -> None:
     if cfg.method == "agent":
         print(f"agent {config['agent_version']} ({config['agent_fingerprint']}) | "
               f"max attempts {cfg.max_attempts} | retry on empty {'on' if cfg.retry_on_empty else 'off'}")
+    if cfg.method == "react":
+        print(f"react {config['react_version']} ({config['react_fingerprint']}) | "
+              f"max steps {cfg.max_steps}")
     print()
 
     correct = 0
@@ -104,6 +109,9 @@ def print_summary(s: dict) -> None:
         print(f"LLM calls: {s['llm_calls_total']} total, {s['llm_calls_mean']:.2f} per question")
         print(f"Retries:   first-attempt accuracy {s['first_attempt_accuracy']:.1%}; "
               f"retries rescued {s['retry_helped']}, broke {s['retry_hurt']}")
+    if "submitted" in s:
+        print(f"ReAct:     submitted {s['submitted']}/{s['n']} (rest hit the step limit); "
+              "tool calls: " + ", ".join(f"{k} {v}" for k, v in s["tool_calls"].items()))
     if s["truncated_prompts"] or s["cut_off_answers"]:
         print(f"WARNING:   {s['truncated_prompts']} prompts near the context limit, "
               f"{s['cut_off_answers']} answers cut off by max_tokens")

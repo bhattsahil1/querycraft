@@ -170,3 +170,22 @@ def test_agent_settings_recorded_only_for_agent():
     agent = evaluate.run_config_record(RunConfig("agent", "m", "dev", max_attempts=2), 1)
     assert agent["max_attempts"] == 2 and agent["agent_version"] == "v1"
     assert evaluate.run_name(RunConfig("agent", "m", "dev", retry_on_empty=False)).endswith("_dev_a3_noempty")
+    assert agent["max_steps"] is None
+
+
+def test_react_settings_recorded_only_for_react():
+    react = evaluate.run_config_record(RunConfig("react", "m", "dev", max_steps=4), 1)
+    assert react["max_steps"] == 4 and react["react_version"] == "v1"
+    assert react["max_attempts"] is None and "agent_version" not in react
+    assert evaluate.run_name(RunConfig("react", "m", "dev", max_steps=4)).endswith("_dev_s4")
+
+
+def test_summary_counts_react_steps():
+    recs = [{"correct": True, "difficulty": "simple", "outcome": "match", "llm": None,
+             "finish": "submitted", "steps": [{"action": "run_sql"}, {"action": "submit_answer"}]},
+            {"correct": False, "difficulty": "simple", "outcome": "mismatch", "llm": None,
+             "finish": "step_limit", "steps": [{"action": None}, {"action": "run_sql"}]}]
+    s = evaluate.summarize(recs)
+    assert s["submitted"] == 1
+    assert s["tool_calls"] == {"run_sql": 2, "submit_answer": 1, "no_action": 1}
+    assert "submitted" not in evaluate.summarize([{**recs[0], "steps": None}])  # other methods
