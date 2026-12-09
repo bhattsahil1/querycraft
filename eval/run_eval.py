@@ -33,6 +33,9 @@ def main() -> None:
     p.add_argument("--no-cache", action="store_true", help="ignore cached LLM responses")
     p.add_argument("--allow-test", action="store_true", help="required to evaluate on the test split")
     p.add_argument("--no-mlflow", action="store_true", help="don't log this run to MLflow")
+    p.add_argument("--max-attempts", type=int, default=3, help="agent: max SQL attempts per question")
+    p.add_argument("--no-retry-empty", action="store_true",
+                   help="agent: accept empty results instead of retrying")
     args = p.parse_args()
 
     if args.split == "test" and not args.allow_test:
@@ -42,7 +45,8 @@ def main() -> None:
 
     provider, model_name = split_model(args.model)  # "qwen..:3b" and "ollama/qwen..:3b" -> same name
     cfg = RunConfig(method=args.method, model=f"{provider}/{model_name}", split=args.split,
-                    use_evidence=not args.no_evidence, limit=args.limit)
+                    use_evidence=not args.no_evidence, limit=args.limit,
+                    max_attempts=args.max_attempts, retry_on_empty=not args.no_retry_empty)
     examples = load_split(args.split)
     n = min(len(examples), args.limit or len(examples))
     config = run_config_record(cfg, n)
@@ -50,7 +54,11 @@ def main() -> None:
         print("Note: uncommitted changes present; this run is recorded as dirty.\n")
     print(f"{cfg.method} | {cfg.model} | {cfg.split} ({n} questions) | "
           f"prompt {config['prompt_version']} ({config['prompt_fingerprint']}) | "
-          f"evidence {'on' if cfg.use_evidence else 'off'}\n")
+          f"evidence {'on' if cfg.use_evidence else 'off'}")
+    if cfg.method == "agent":
+        print(f"agent {config['agent_version']} ({config['agent_fingerprint']}) | "
+              f"max attempts {cfg.max_attempts} | retry on empty {'on' if cfg.retry_on_empty else 'off'}")
+    print()
 
     correct = 0
 
@@ -59,8 +67,10 @@ def main() -> None:
         correct += rec["correct"]
         llm = rec["llm"] or {}
         tag = "cache" if llm.get("cached") else f"{llm.get('latency_s', 0):5.1f}s"
+        calls = rec.get("n_llm_calls", 1)
+        steps = f" {calls} calls" if calls != 1 else ""
         print(f"[{i:3}/{total}] q{rec['question_id']:<5} {rec['difficulty']:11} "
-              f"{rec['outcome']:14} {tag:>6}   running acc {correct / i:6.1%}", flush=True)
+              f"{rec['outcome']:14} {tag:>6}{steps:9}   running acc {correct / i:6.1%}", flush=True)
 
     records, wall = run(examples, cfg, progress)
     summary = summarize(records)
@@ -90,6 +100,10 @@ def print_summary(s: dict) -> None:
           f"p90 {s['latency_p90_s']:.2f}s  (+{s['model_load_s']:.0f}s model loading)")
     print(f"Run time:  {s['wall_s']:.0f}s   cached LLM calls: {s['cached_llm_calls']}   "
           f"cost: ${s['cost_usd']:.2f}")
+    if s["llm_calls_mean"] > 1:
+        print(f"LLM calls: {s['llm_calls_total']} total, {s['llm_calls_mean']:.2f} per question")
+        print(f"Retries:   first-attempt accuracy {s['first_attempt_accuracy']:.1%}; "
+              f"retries rescued {s['retry_helped']}, broke {s['retry_hurt']}")
     if s["truncated_prompts"] or s["cut_off_answers"]:
         print(f"WARNING:   {s['truncated_prompts']} prompts near the context limit, "
               f"{s['cut_off_answers']} answers cut off by max_tokens")

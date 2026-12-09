@@ -25,17 +25,6 @@ from querycraft.db import QueryResult, execute
 from querycraft.llm import LLMError
 from querycraft.metrics import EVAL_MAX_ROWS, GOLD_TIMEOUT_S, compare_results
 
-# Each method maps (example, model, use_evidence) -> a Prediction-like object with
-# .sql, .raw_text, .extraction_ok and .llm (an LLMResponse). M2 adds "agent" here.
-METHODS: dict[str, Callable] = {
-    "baseline": lambda ex, model, use_evidence: baseline.predict(ex, model, use_evidence=use_evidence),
-}
-
-# Run-level outcomes on top of metrics.Outcome: the prediction never reached the database.
-NO_SQL = "no_sql"  # reply contained no SQL
-LLM_ERROR = "llm_error"  # the model call itself failed
-
-
 @dataclass
 class RunConfig:
     method: str
@@ -43,6 +32,29 @@ class RunConfig:
     split: str
     use_evidence: bool = True
     limit: int | None = None
+    # agent only
+    max_attempts: int = 3
+    retry_on_empty: bool = True
+
+
+def _baseline(ex: Example, cfg: RunConfig):
+    return baseline.predict(ex, cfg.model, use_evidence=cfg.use_evidence)
+
+
+def _agent(ex: Example, cfg: RunConfig):
+    from querycraft import agent  # imported lazily: pulls in LangGraph
+    return agent.predict(ex, cfg.model, use_evidence=cfg.use_evidence,
+                         max_attempts=cfg.max_attempts, retry_on_empty=cfg.retry_on_empty)
+
+
+# Each method maps (example, RunConfig) -> a prediction with .sql, .raw_text,
+# .extraction_ok and .llm (an LLMResponse); multi-step methods may add .n_llm_calls,
+# .attempts (list of {"sql", "status", ...}) and .feedbacks.
+METHODS: dict[str, Callable] = {"baseline": _baseline, "agent": _agent}
+
+# Run-level outcomes on top of metrics.Outcome: the prediction never reached the database.
+NO_SQL = "no_sql"  # reply contained no SQL
+LLM_ERROR = "llm_error"  # the model call itself failed
 
 
 # ---------------------------------------------------------------------------------------
@@ -82,27 +94,45 @@ def evaluate_example(ex: Example, cfg: RunConfig) -> dict:
         "gold_sql": ex.gold_sql,
     }
     try:
-        pred = METHODS[cfg.method](ex, cfg.model, cfg.use_evidence)
+        pred = METHODS[cfg.method](ex, cfg)
     except LLMError as e:
         return {**record, "pred_sql": "", "raw_text": "", "outcome": LLM_ERROR, "correct": False,
-                "error": str(e), "llm": None, "pred_exec_s": 0.0}
-
-    record.update(pred_sql=pred.sql, raw_text=pred.raw_text, llm=asdict(pred.llm))
-    if not pred.extraction_ok:
-        return {**record, "outcome": NO_SQL, "correct": False, "error": "no SQL in reply",
+                "first_outcome": LLM_ERROR, "first_correct": False, "error": str(e),
+                "llm": None, "n_llm_calls": 0, "attempts": None, "feedbacks": None,
                 "pred_exec_s": 0.0}
 
-    settings = load_settings()
-    pred_res = execute(ex.db_path, pred.sql, timeout_s=settings.sql_timeout_s,
-                       max_rows=EVAL_MAX_ROWS)
-    outcome = compare_results(pred_res, gold_result(ex))
+    attempts = getattr(pred, "attempts", None)
+    record.update(pred_sql=pred.sql, raw_text=pred.raw_text, llm=asdict(pred.llm),
+                  n_llm_calls=getattr(pred, "n_llm_calls", 1), attempts=attempts,
+                  feedbacks=getattr(pred, "feedbacks", None))
+    if not pred.extraction_ok:
+        return {**record, "outcome": NO_SQL, "correct": False, "first_outcome": NO_SQL,
+                "first_correct": False, "error": "no SQL in reply", "pred_exec_s": 0.0}
+
+    outcome, pred_res = _score(ex, pred.sql)
+    # Also score the first attempt, to measure what the retries themselves changed.
+    first_sql = attempts[0]["sql"] if attempts else pred.sql
+    if first_sql == pred.sql:
+        first_outcome = outcome
+    elif not first_sql:
+        first_outcome = NO_SQL
+    else:
+        first_outcome, _ = _score(ex, first_sql)
     return {
         **record,
-        "outcome": outcome.value,
-        "correct": outcome.value == "match",
+        "outcome": outcome,
+        "correct": outcome == "match",
+        "first_outcome": first_outcome,
+        "first_correct": first_outcome == "match",
         "error": pred_res.error,
         "pred_exec_s": round(pred_res.elapsed_s, 4),
     }
+
+
+def _score(ex: Example, sql: str) -> tuple[str, QueryResult]:
+    res = execute(ex.db_path, sql, timeout_s=load_settings().sql_timeout_s,
+                  max_rows=EVAL_MAX_ROWS)
+    return compare_results(res, gold_result(ex)).value, res
 
 
 # ---------------------------------------------------------------------------------------
@@ -137,6 +167,8 @@ def summarize(records: list[dict]) -> dict:
 
     llm = [r["llm"] for r in records if r["llm"]]
     latencies = [x["latency_s"] for x in llm]
+    calls = [r.get("n_llm_calls", 1) for r in records]
+    first = [r.get("first_correct", r["correct"]) for r in records]
     return {
         "n": n,
         "correct": k,
@@ -154,6 +186,12 @@ def summarize(records: list[dict]) -> dict:
         "truncated_prompts": sum(x["input_may_be_truncated"] for x in llm),
         "cut_off_answers": sum(x["finish_reason"] == "length" for x in llm),
         "cost_usd": 0.0,  # free/local models; hosted paid models would fill this in
+        # Multi-step methods: what did the extra calls buy?
+        "llm_calls_total": sum(calls),
+        "llm_calls_mean": sum(calls) / n if n else 0.0,
+        "first_attempt_accuracy": sum(first) / n if n else 0.0,
+        "retry_helped": sum(1 for r, f in zip(records, first) if r["correct"] and not f),
+        "retry_hurt": sum(1 for r, f in zip(records, first) if f and not r["correct"]),
     }
 
 
@@ -180,7 +218,7 @@ def git_state() -> dict:
 
 def run_config_record(cfg: RunConfig, n: int) -> dict:
     from querycraft.llm import DEFAULT_SEED, OLLAMA_NUM_CTX
-    return {
+    record = {
         **asdict(cfg),
         "n_examples": n,
         "prompt_version": baseline.PROMPT_VERSION,
@@ -190,6 +228,12 @@ def run_config_record(cfg: RunConfig, n: int) -> dict:
         "git": git_state(),
         "started_at": datetime.now().isoformat(timespec="seconds"),
     }
+    if cfg.method == "agent":
+        from querycraft.agent import AGENT_VERSION, agent_fingerprint
+        record.update(agent_version=AGENT_VERSION, agent_fingerprint=agent_fingerprint())
+    else:  # agent-only settings mean nothing for other methods; don't record misleading values
+        record.update(max_attempts=None, retry_on_empty=None)
+    return record
 
 
 def run(examples: list[Example], cfg: RunConfig,
@@ -221,4 +265,6 @@ def run_name(cfg: RunConfig) -> str:
     model = cfg.model.replace("/", "_").replace(":", "-")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
     suffix = "" if cfg.use_evidence else "_noevidence"
+    if cfg.method == "agent":
+        suffix += f"_a{cfg.max_attempts}" + ("" if cfg.retry_on_empty else "_noempty")
     return f"{stamp}_{cfg.method}_{model}_{cfg.split}{suffix}"

@@ -30,7 +30,8 @@ def _artifact_location(tracking_uri: str) -> str:
 
 def params_from(config: dict) -> dict:
     keys = ["method", "model", "split", "use_evidence", "limit", "n_examples",
-            "prompt_version", "prompt_fingerprint", "seed", "ollama_num_ctx"]
+            "prompt_version", "prompt_fingerprint", "seed", "ollama_num_ctx",
+            "max_attempts", "retry_on_empty", "agent_version", "agent_fingerprint"]
     return {k: config.get(k) for k in keys}
 
 
@@ -52,6 +53,10 @@ def metrics_from(summary: dict) -> dict[str, float]:
         "cached_llm_calls": summary["cached_llm_calls"],
         "truncated_prompts": summary["truncated_prompts"],
         "cut_off_answers": summary["cut_off_answers"],
+        "llm_calls_mean": summary.get("llm_calls_mean", 1.0),
+        "first_attempt_accuracy": summary.get("first_attempt_accuracy", summary["accuracy"]),
+        "retry_helped": summary.get("retry_helped", 0),
+        "retry_hurt": summary.get("retry_hurt", 0),
     }
     for diff, v in summary["by_difficulty"].items():
         m[f"accuracy_{diff}"] = v["accuracy"]

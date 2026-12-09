@@ -30,14 +30,15 @@ def make_example(db, qid=1, gold="SELECT x FROM t WHERE x > 1", difficulty="simp
     return Example(qid, "t", "q?", "", gold, difficulty, db)
 
 
-def use_method(monkeypatch, reply_sql=None, raise_error=False):
-    def method(ex, model, use_evidence):
+def use_method(monkeypatch, reply_sql=None, raise_error=False, attempts=None):
+    def method(ex, cfg):
         if raise_error:
             raise LLMError("HTTP 503")
-        resp = LLMResponse(text=f"```sql\n{reply_sql}\n```", model=model, prompt_tokens=50,
+        resp = LLMResponse(text=f"```sql\n{reply_sql}\n```", model=cfg.model, prompt_tokens=50,
                            completion_tokens=5, latency_s=1.0)
+        extra = {"attempts": attempts, "n_llm_calls": len(attempts), "feedbacks": []} if attempts else {}
         return SimpleNamespace(sql=reply_sql or "", raw_text=resp.text,
-                               extraction_ok=bool(reply_sql), llm=resp)
+                               extraction_ok=bool(reply_sql), llm=resp, **extra)
     monkeypatch.setitem(evaluate.METHODS, "fake", method)
 
 
@@ -135,3 +136,37 @@ def test_summarize():
     assert s["outcomes"] == {"match": 2, "mismatch": 1, "llm_error": 1}
     assert s["prompt_tokens"] == 300 and s["cached_llm_calls"] == 1
     assert s["latency_p50_s"] == 2.0
+
+
+# --- multi-step methods (agent) -----------------------------------------------------------------
+
+def test_first_attempt_is_scored_separately(monkeypatch, db):
+    attempts = [{"sql": "SELECT nope FROM t", "status": "error"},
+                {"sql": "SELECT x FROM t WHERE x > 1", "status": "ok"}]
+    use_method(monkeypatch, "SELECT x FROM t WHERE x > 1", attempts=attempts)
+    rec = evaluate_example(make_example(db), CFG)
+    assert rec["correct"] and rec["first_outcome"] == "pred_error" and not rec["first_correct"]
+    assert rec["n_llm_calls"] == 2 and rec["attempts"] == attempts
+
+
+def test_single_step_method_first_equals_final(monkeypatch, db):
+    use_method(monkeypatch, "SELECT x FROM t")
+    rec = evaluate_example(make_example(db), CFG)
+    assert rec["first_outcome"] == rec["outcome"] == "mismatch" and rec["n_llm_calls"] == 1
+
+
+def test_summary_counts_what_retries_changed():
+    def r(first, final, calls):
+        rec = _rec(final, "simple", "match" if final else "mismatch")
+        return {**rec, "first_correct": first, "n_llm_calls": calls}
+    s = summarize([r(False, True, 2), r(True, False, 3), r(True, True, 1), r(False, False, 3)])
+    assert (s["retry_helped"], s["retry_hurt"]) == (1, 1)
+    assert s["first_attempt_accuracy"] == 0.5 and s["llm_calls_mean"] == 2.25
+
+
+def test_agent_settings_recorded_only_for_agent():
+    base = evaluate.run_config_record(RunConfig("baseline", "m", "dev"), 1)
+    assert base["max_attempts"] is None and "agent_version" not in base
+    agent = evaluate.run_config_record(RunConfig("agent", "m", "dev", max_attempts=2), 1)
+    assert agent["max_attempts"] == 2 and agent["agent_version"] == "v1"
+    assert evaluate.run_name(RunConfig("agent", "m", "dev", retry_on_empty=False)).endswith("_dev_a3_noempty")
