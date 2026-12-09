@@ -64,6 +64,15 @@ def list_tables(db_path: str | Path) -> list[str]:
     return [r[0] for r in rows]
 
 
+def table_columns(db_path: str | Path, table: str) -> list[str]:
+    """Column names of one table, in schema order ([] if the table doesn't exist)."""
+    conn = connect_readonly(db_path)
+    try:
+        return [c[1] for c in conn.execute(f"PRAGMA table_info({_q(table)})").fetchall()]
+    finally:
+        conn.close()
+
+
 def _format_value(v: object) -> str:
     if v is None:
         return "NULL"
