@@ -3,25 +3,37 @@
 A text-to-SQL data-analysis agent built with LangGraph, evaluated on the BIRD benchmark
 by execution accuracy, with cost and latency tracked per question.
 
-> Work in progress: M1 (baseline) done; the LangGraph agent (M2) is next.
+> Work in progress: M1 (baseline) done; M2 (LangGraph agent) in progress.
 
 ## Results so far (BIRD dev subset, 100 questions)
 
 All models are free and run locally through [Ollama](https://ollama.com). Baseline = one prompt
 (full schema + 3 sample rows per table + BIRD hint + question), one LLM call, no retries.
+Agent = the same first prompt inside a LangGraph loop (generate → execute → revise): if the SQL
+fails or returns no rows, the model gets targeted feedback (e.g. which table a missing column
+actually lives in, similar existing values) and retries, up to 3 attempts in total.
 
 | Method | Model | Execution accuracy | 95% CI | SQL errors | Latency p50 | Cost |
 |---|---|---|---|---|---|---|
 | Baseline (prompt v1) | Qwen2.5-Coder 3B | 41.0% | 31.9–50.8% | 29 | 1.5 s | $0 |
 | Baseline (prompt v1) | Qwen2.5-Coder 7B | **58.0%** | 48.2–67.2% | 6 | 12.2 s | $0 |
+| Agent v1 (3 attempts) | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.9 s | $0 |
+| Agent v1, no empty-result retry | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.8 s | $0 |
 
 - **7B vs 3B: +17 points, significant** on a paired test (McNemar exact p = 0.005; 25 questions
   only the 7B solved, 8 only the 3B solved).
 - Most of the gain is **valid SQL**: invalid queries fell from 29 to 6 (the 3B's errors were mostly
   `no such column`, 21 of 29). Wrong-but-valid answers rose slightly (30 to 36).
 - The 7B is ~8x slower on a 4 GB laptop GPU, where it only partly fits.
+- **3B agent vs 3B baseline: +8 points, significant** (McNemar exact p = 0.008; 8 questions only
+  the agent solved, 0 only the baseline solved) at 1.61 LLM calls per question. First-attempt
+  accuracy is 41.0%, identical to the baseline, so the whole gain comes from retries.
+- All of the gain comes from **error feedback**: of 29 failing queries, 8 became correct, 11 became
+  valid but wrong, 10 still failed. Retrying on empty results rescued 0 of 9; turning it off keeps
+  49.0% with 11% fewer LLM calls (143 vs 161).
 
-Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`), then
+Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`; add
+`--method agent [--no-retry-empty]` for the agent), then
 `uv run python eval/compare_runs.py results/<run A> results/<run B>`.
 
 ## Setup

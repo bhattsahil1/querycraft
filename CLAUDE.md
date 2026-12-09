@@ -100,7 +100,10 @@ tests/
 - [x] M1 Baseline (2026-12-08): free local models via Ollama. Dev-100, prompt v1:
   Qwen2.5-Coder 3B 41.0% (29 SQL errors), 7B 58.0% (6 SQL errors); McNemar p = 0.005.
   Runs logged to MLflow; paired comparison in eval/compare_runs.py.
-- [ ] M2 LangGraph agent
+- [ ] M2 LangGraph agent. In progress (2026-12-09): agent v1 (generate → execute → revise,
+  targeted feedback, max 3 attempts) with 3B: 49.0% vs baseline 41.0%, McNemar p = 0.008,
+  1.61 calls/question; empty-result retries add nothing for 3B (49.0% without, 143 vs 161 calls).
+  Remaining: 7B agent run, tool-calling (ReAct) agent as comparison.
 - [ ] M3 Failure analysis
 - [ ] M4 DSPy optimization
 - [ ] M5 Python sandbox
