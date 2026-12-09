@@ -104,7 +104,9 @@ tests/
   targeted feedback, max 3 attempts) with 3B: 49.0% vs baseline 41.0%, McNemar p = 0.008,
   1.61 calls/question; empty-result retries add nothing for 3B (49.0% without, 143 vs 161 calls).
   7B: 60.0% vs baseline 58.0%, p = 0.50 (not significant), 1.22 calls/question.
-  Remaining: tool-calling (ReAct) agent as comparison.
+  ReAct agent v1 (design B, `--method react`, tool calls parsed from text, max 6 steps), 3B:
+  35.0%, worse than the workflow (p = 0.013) and not different from baseline (p = 0.33);
+  3.92 calls/question. Next candidates: critic (evaluator) and self-consistency voting.
 - [ ] M3 Failure analysis
 - [ ] M4 DSPy optimization
 - [ ] M5 Python sandbox

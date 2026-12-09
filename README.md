@@ -9,17 +9,21 @@ by execution accuracy, with cost and latency tracked per question.
 
 All models are free and run locally through [Ollama](https://ollama.com). Baseline = one prompt
 (full schema + 3 sample rows per table + BIRD hint + question), one LLM call, no retries.
-Agent = the same first prompt inside a LangGraph loop (generate → execute → revise): if the SQL
-fails or returns no rows, the model gets targeted feedback (e.g. which table a missing column
-actually lives in, similar existing values) and retries, up to 3 attempts in total.
+Workflow agent = the same first prompt inside a fixed LangGraph loop (generate → execute →
+revise): if the SQL fails or returns no rows, the model gets targeted feedback (e.g. which table
+a missing column actually lives in, similar existing values) and retries, up to 3 attempts.
+ReAct agent = the same schema prompt, but the model drives: each turn it calls one tool
+(`run_sql`, `find_values`, `describe_table`) and sees the result, until it calls
+`submit_answer` (at most 6 model calls).
 
-| Method | Model | Execution accuracy | 95% CI | SQL errors | Latency p50 | Cost |
-|---|---|---|---|---|---|---|
-| Baseline (prompt v1) | Qwen2.5-Coder 3B | 41.0% | 31.9–50.8% | 29 | 1.5 s | $0 |
-| Baseline (prompt v1) | Qwen2.5-Coder 7B | **58.0%** | 48.2–67.2% | 6 | 12.2 s | $0 |
-| Agent v1 (3 attempts) | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.9 s | $0 |
-| Agent v1, no empty-result retry | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.8 s | $0 |
-| Agent v1 (3 attempts) | Qwen2.5-Coder 7B | **60.0%** | 50.2–69.1% | 2 | 13.0 s | $0 |
+| Method | Model | Execution accuracy | 95% CI | SQL errors | LLM calls / q | Latency p50 | Cost |
+|---|---|---|---|---|---|---|---|
+| Baseline (prompt v1) | Qwen2.5-Coder 3B | 41.0% | 31.9–50.8% | 29 | 1.00 | 1.5 s | $0 |
+| Baseline (prompt v1) | Qwen2.5-Coder 7B | 58.0% | 48.2–67.2% | 6 | 1.00 | 12.2 s | $0 |
+| Workflow agent v1 (3 attempts) | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.61 | 1.9 s | $0 |
+| Workflow agent v1, no empty-result retry | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.43 | 1.8 s | $0 |
+| Workflow agent v1 (3 attempts) | Qwen2.5-Coder 7B | **60.0%** | 50.2–69.1% | 2 | 1.22 | 13.0 s | $0 |
+| ReAct agent v1 (6 steps) | Qwen2.5-Coder 3B | 35.0% | 26.4–44.7% | 11 | 3.92 | 11.4 s | $0 |
 
 - **7B vs 3B: +17 points, significant** on a paired test (McNemar exact p = 0.005; 25 questions
   only the 7B solved, 8 only the 3B solved).
@@ -38,9 +42,20 @@ actually lives in, similar existing values) and retries, up to 3 attempts in tot
   one of them matched the gold result by luck (the model guessed a person's name from the value hint).
 - Takeaway: self-correction pays off when failures are *detectable* (errors, empty results). It
   cannot see valid-but-wrong answers, which are most of the 7B's remaining failures (38 of 40).
+- **3B ReAct agent: worse than the workflow agent, at 2.4x the calls.** 35.0% vs 49.0% for the
+  workflow agent (McNemar exact p = 0.013; 7 questions only ReAct solved, 21 only the workflow
+  solved) and vs 41.0% for the baseline (p = 0.33, not significant; 10 vs 16). It used 3.3x the
+  prompt tokens of the workflow agent (1.06M vs 0.32M).
+- The traces show the usual small-model agent failures: 45 of 100 questions used all 6 calls and
+  20 never submitted; identical tool calls were repeated in 34 questions despite a notice; 58
+  submissions failed and were bounced back; `find_values` was called only 27 times. Where it lost
+  questions the baseline solved, its SQL itself got worse: hard-coding a value seen while exploring,
+  adding columns to "show its work", or rewriting the logic.
+- Takeaway: with a 3B model, putting the know-how in a fixed workflow (when to retry, what hints
+  to give) beats letting the model decide what to do next.
 
 Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`; add
-`--method agent [--no-retry-empty]` for the agent), then
+`--method agent [--no-retry-empty]` for the workflow agent, `--method react` for ReAct), then
 `uv run python eval/compare_runs.py results/<run A> results/<run B>`.
 
 ## Setup
