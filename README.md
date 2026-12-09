@@ -15,6 +15,8 @@ a missing column actually lives in, similar existing values) and retries, up to 
 ReAct agent = the same schema prompt, but the model drives: each turn it calls one tool
 (`run_sql`, `find_values`, `describe_table`) and sees the result, until it calls
 `submit_answer` (at most 6 model calls).
+Rule critic = the workflow agent, plus a retry when a result that ran looks suspicious (a single
+0, or NULLs), with feedback saying why (`--retry-suspicious`).
 
 | Method | Model | Execution accuracy | 95% CI | SQL errors | LLM calls / q | Latency p50 | Cost |
 |---|---|---|---|---|---|---|---|
@@ -22,8 +24,10 @@ ReAct agent = the same schema prompt, but the model drives: each turn it calls o
 | Baseline (prompt v1) | Qwen2.5-Coder 7B | 58.0% | 48.2–67.2% | 6 | 1.00 | 12.2 s | $0 |
 | Workflow agent v1 (3 attempts) | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.61 | 1.9 s | $0 |
 | Workflow agent v1, no empty-result retry | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.43 | 1.8 s | $0 |
-| Workflow agent v1 (3 attempts) | Qwen2.5-Coder 7B | **60.0%** | 50.2–69.1% | 2 | 1.22 | 13.0 s | $0 |
+| Workflow agent v1 (3 attempts) | Qwen2.5-Coder 7B | 60.0% | 50.2–69.1% | 2 | 1.22 | 13.0 s | $0 |
 | ReAct agent v1 (6 steps) | Qwen2.5-Coder 3B | 35.0% | 26.4–44.7% | 11 | 3.92 | 11.4 s | $0 |
+| Workflow agent v1 + rule critic | Qwen2.5-Coder 3B | 50.0% | 40.4–59.6% | 10 | 1.69 | 2.3 s | $0 |
+| Workflow agent v1 + rule critic | Qwen2.5-Coder 7B | **61.0%** | 51.2–70.0% | 2 | 1.29 | 13.1 s | $0 |
 
 - **7B vs 3B: +17 points, significant** on a paired test (McNemar exact p = 0.005; 25 questions
   only the 7B solved, 8 only the 3B solved).
@@ -54,8 +58,37 @@ ReAct agent = the same schema prompt, but the model drives: each turn it calls o
 - Takeaway: with a 3B model, putting the know-how in a fixed workflow (when to retry, what hints
   to give) beats letting the model decide what to do next.
 
+### Critic (evaluator) experiments
+
+Most remaining failures are *silent*: the SQL runs and returns plausible rows, but the wrong
+ones. A critic is a second check that judges whether a result answers the question. Because a
+critic is a classifier, and its false alarms can break correct answers, it was first measured
+as one: each critic judged the 81 final answers of the 3B workflow run that returned rows
+(49 right, 32 wrong, labels from the benchmark).
+
+| Critic | Caught (of 32 wrong) | False alarms (of 49 right) | Precision | Recall | Cost / answer |
+|---|---|---|---|---|---|
+| LLM: 3B judges itself | 5 | 4 | 56% | 16% | 1.6 s |
+| LLM: 7B judges the 3B | 6 | 1 | 86% | 19% | 26 s |
+| Rule: single 0 or any NULL in the result | 5 | 0 | 100% | 16% | free |
+
+- Both LLM critics are lenient: they talk themselves into accepting answers ("a count of 0 looks
+  plausible"). The 3B's false alarms came from inventing an expected answer; the stronger 7B mostly
+  differs by raising fewer false alarms.
+- The rule was found by reading the 3B critic's catches, so it was then checked on four runs it
+  was not designed on: precision 75–100%, false alarms at most 2%. None of the 100 gold answers
+  is a single 0. The rule and the 7B critic catch different questions (10 of 32 together).
+- In the loop, the rule adds +1 point for each model (3B 49 → 50%, 7B 60 → 61%; 1 rescued, 0 broken
+  each; not significant) for about 5% more LLM calls. Of 9 real problems it flagged, the model
+  fixed 2: knowing *that* a result is wrong rarely tells a small model *what* to change.
+  **Repair, not detection, is the bottleneck**, so an LLM critic in the loop (estimated at about
+  +1.5 points for a 14x slowdown here) was not pursued.
+
+Reproduce the critic evaluation: `uv run python eval/eval_critic.py results/<run> --critic-model qwen2.5-coder:7b`.
+
 Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`; add
-`--method agent [--no-retry-empty]` for the workflow agent, `--method react` for ReAct), then
+`--method agent [--no-retry-empty] [--retry-suspicious]` for the workflow agent, `--method react`
+for ReAct), then
 `uv run python eval/compare_runs.py results/<run A> results/<run B>`.
 
 ## Setup

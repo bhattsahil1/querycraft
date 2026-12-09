@@ -106,7 +106,12 @@ tests/
   7B: 60.0% vs baseline 58.0%, p = 0.50 (not significant), 1.22 calls/question.
   ReAct agent v1 (design B, `--method react`, tool calls parsed from text, max 6 steps), 3B:
   35.0%, worse than the workflow (p = 0.013) and not different from baseline (p = 0.33);
-  3.92 calls/question. Next candidates: critic (evaluator) and self-consistency voting.
+  3.92 calls/question.
+  Critic: evaluated as a classifier on 81 answers (eval/eval_critic.py): 3B LLM 56% precision /
+  16% recall, 7B LLM 86% / 19%, rule "single 0 or NULL" 100% / 16% (holds on 4 other runs).
+  Rule in the loop (`--retry-suspicious`): 3B 50.0%, 7B 61.0% (+1 each, 0 broken). Repair, not
+  detection, is the bottleneck; LLM critic loop not pursued. Next: M3 failure analysis, or
+  self-consistency voting.
 - [ ] M3 Failure analysis
 - [ ] M4 DSPy optimization
 - [ ] M5 Python sandbox
