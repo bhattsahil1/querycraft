@@ -193,3 +193,40 @@ def empty_feedback(db_path: str | Path, sql: str) -> str:
         parts.append("What the database actually contains:\n" + "\n".join(hints))
     parts.append(REPLY_FORMAT)
     return "\n\n".join(parts)
+
+
+# ---------------------------------------------------------------------------------------
+# Suspicious results: a rule-based critic. Validated on 5 dev runs before use: when it
+# fires the answer is wrong 75-100% of the time (eval/eval_critic.py, M2 notes).
+# ---------------------------------------------------------------------------------------
+
+def suspicion(columns: list[str], rows: list[tuple]) -> dict | None:
+    """Why a non-empty result looks wrong, or None. Rule: a single 0, or any NULL."""
+    if len(rows) == 1 and len(rows[0]) == 1 and isinstance(rows[0][0], (int, float)) \
+            and rows[0][0] == 0:
+        return {"kind": "zero"}
+    null_cols = [c for i, c in enumerate(columns) if any(r[i] is None for r in rows)]
+    if null_cols:
+        n_null_rows = sum(1 for r in rows if any(v is None for v in r))
+        return {"kind": "null", "columns": null_cols, "rows_with_null": n_null_rows,
+                "rows": len(rows)}
+    return None
+
+
+def suspicious_feedback(db_path: str | Path, sql: str, info: dict) -> str:
+    if info["kind"] == "zero":
+        parts = ["The query ran, but its result is a single 0. Questions like this almost "
+                 "always have a non-zero answer, so a 0 usually means a condition matched "
+                 "nothing: check exact text values, join keys, and filters."]
+        hints = value_hints(db_path, sql)
+        if hints:
+            parts.append("What the database actually contains:\n" + "\n".join(hints))
+    else:
+        cols = ", ".join(info["columns"])
+        parts = [f"The query ran, but the result contains NULL values in: {cols} "
+                 f"({info['rows_with_null']} of {info['rows']} rows). NULLs usually mean the "
+                 "query joins on the wrong key, keeps rows that have no match, or returns a "
+                 "column that is empty for these rows. Check that every returned column is "
+                 "the one the question asks for, and that the joins connect the right keys."]
+    parts.append(REPLY_FORMAT)
+    return "\n\n".join(parts)

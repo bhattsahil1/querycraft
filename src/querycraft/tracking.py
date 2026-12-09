@@ -31,7 +31,7 @@ def _artifact_location(tracking_uri: str) -> str:
 def params_from(config: dict) -> dict:
     keys = ["method", "model", "split", "use_evidence", "limit", "n_examples",
             "prompt_version", "prompt_fingerprint", "seed", "ollama_num_ctx",
-            "max_attempts", "retry_on_empty", "agent_version", "agent_fingerprint",
+            "max_attempts", "retry_on_empty", "retry_on_suspicious", "agent_version", "agent_fingerprint",
             "max_steps", "react_version", "react_fingerprint"]
     return {k: config.get(k) for k in keys}
 

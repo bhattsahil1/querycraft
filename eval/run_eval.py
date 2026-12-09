@@ -36,6 +36,8 @@ def main() -> None:
     p.add_argument("--max-attempts", type=int, default=3, help="agent: max SQL attempts per question")
     p.add_argument("--no-retry-empty", action="store_true",
                    help="agent: accept empty results instead of retrying")
+    p.add_argument("--retry-suspicious", action="store_true",
+                   help="agent: also retry when the result is a single 0 or contains NULLs")
     p.add_argument("--max-steps", type=int, default=6, help="react: max model calls per question")
     args = p.parse_args()
 
@@ -48,6 +50,7 @@ def main() -> None:
     cfg = RunConfig(method=args.method, model=f"{provider}/{model_name}", split=args.split,
                     use_evidence=not args.no_evidence, limit=args.limit,
                     max_attempts=args.max_attempts, retry_on_empty=not args.no_retry_empty,
+                    retry_on_suspicious=args.retry_suspicious,
                     max_steps=args.max_steps)
     examples = load_split(args.split)
     n = min(len(examples), args.limit or len(examples))
@@ -59,7 +62,8 @@ def main() -> None:
           f"evidence {'on' if cfg.use_evidence else 'off'}")
     if cfg.method == "agent":
         print(f"agent {config['agent_version']} ({config['agent_fingerprint']}) | "
-              f"max attempts {cfg.max_attempts} | retry on empty {'on' if cfg.retry_on_empty else 'off'}")
+              f"max attempts {cfg.max_attempts} | retry on empty {'on' if cfg.retry_on_empty else 'off'} | "
+              f"retry on suspicious {'on' if cfg.retry_on_suspicious else 'off'}")
     if cfg.method == "react":
         print(f"react {config['react_version']} ({config['react_fingerprint']}) | "
               f"max steps {cfg.max_steps}")

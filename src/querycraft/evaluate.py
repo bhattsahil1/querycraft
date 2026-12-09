@@ -35,6 +35,7 @@ class RunConfig:
     # agent only
     max_attempts: int = 3
     retry_on_empty: bool = True
+    retry_on_suspicious: bool = False
     # react only
     max_steps: int = 6
 
@@ -46,7 +47,8 @@ def _baseline(ex: Example, cfg: RunConfig):
 def _agent(ex: Example, cfg: RunConfig):
     from querycraft import agent  # imported lazily: pulls in LangGraph
     return agent.predict(ex, cfg.model, use_evidence=cfg.use_evidence,
-                         max_attempts=cfg.max_attempts, retry_on_empty=cfg.retry_on_empty)
+                         max_attempts=cfg.max_attempts, retry_on_empty=cfg.retry_on_empty,
+                         retry_on_suspicious=cfg.retry_on_suspicious)
 
 
 def _react(ex: Example, cfg: RunConfig):
@@ -251,7 +253,7 @@ def run_config_record(cfg: RunConfig, n: int) -> dict:
         from querycraft.agent import AGENT_VERSION, agent_fingerprint
         record.update(agent_version=AGENT_VERSION, agent_fingerprint=agent_fingerprint())
     else:
-        record.update(max_attempts=None, retry_on_empty=None)
+        record.update(max_attempts=None, retry_on_empty=None, retry_on_suspicious=None)
     if cfg.method == "react":
         from querycraft.agent.react import REACT_VERSION, react_fingerprint
         record.update(react_version=REACT_VERSION, react_fingerprint=react_fingerprint())
@@ -291,6 +293,7 @@ def run_name(cfg: RunConfig) -> str:
     suffix = "" if cfg.use_evidence else "_noevidence"
     if cfg.method == "agent":
         suffix += f"_a{cfg.max_attempts}" + ("" if cfg.retry_on_empty else "_noempty")
+        suffix += "_susp" if cfg.retry_on_suspicious else ""
     if cfg.method == "react":
         suffix += f"_s{cfg.max_steps}"
     return f"{stamp}_{cfg.method}_{model}_{cfg.split}{suffix}"

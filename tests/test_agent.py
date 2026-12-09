@@ -100,6 +100,54 @@ def test_empty_retry_can_be_switched_off(monkeypatch, example):
     assert p.n_llm_calls == 1 and p.attempts[0]["status"] == "empty"
 
 
+# --- suspicious results (rule-based critic) ---------------------------------------------------
+
+ZERO = "SELECT COUNT(*) FROM schools WHERE County = 'Alameda County'"
+
+
+def test_suspicion_rule():
+    assert fb.suspicion(["n"], [(0,)]) == {"kind": "zero"}
+    assert fb.suspicion(["n"], [(0.0,)]) == {"kind": "zero"}
+    assert fb.suspicion(["n"], [(3,)]) is None
+    assert fb.suspicion(["n"], [(0,), (1,)]) is None  # a 0 among several rows is fine
+    assert fb.suspicion(["a", "b"], [(0, 1)]) is None  # ...and so is a 0 next to other columns
+    assert fb.suspicion(["name"], [("0",)]) is None  # text "0" is a value, not a count
+    info = fb.suspicion(["a", "b"], [(1, None), (2, 3)])
+    assert info == {"kind": "null", "columns": ["b"], "rows_with_null": 1, "rows": 2}
+
+
+def test_suspicious_result_is_retried_when_enabled(monkeypatch, example):
+    llm = use(monkeypatch, sql(ZERO), sql(GOOD))
+    p = predict(example, "m", retry_on_suspicious=True)
+    assert [a["status"] for a in p.attempts] == ["suspicious", "ok"]
+    assert p.attempts[0]["suspicion"] == "zero"
+    assert p.sql == GOOD
+    feedback = llm.prompts[1][-1]["content"]
+    assert "single 0" in feedback and "'Alameda'" in feedback  # with value hints
+
+
+def test_suspicious_result_is_accepted_when_disabled(monkeypatch, example):
+    use(monkeypatch, sql(ZERO))
+    p = predict(example, "m")  # off by default: same behaviour as before the rule existed
+    assert p.n_llm_calls == 1 and p.attempts[0]["status"] == "suspicious" and p.sql == ZERO
+
+
+def test_null_feedback_names_the_columns(monkeypatch, example):
+    left = ("SELECT T1.id, T2.score FROM schools AS T1 LEFT JOIN scores AS T2 "
+            "ON T1.id = T2.school_id + 10")
+    llm = use(monkeypatch, sql(left), sql(GOOD))
+    predict(example, "m", retry_on_suspicious=True)
+    feedback = llm.prompts[1][-1]["content"]
+    assert "NULL values in: score (3 of 3 rows)" in feedback
+
+
+def test_suspicious_answer_kept_if_the_retry_is_worse(monkeypatch, example):
+    use(monkeypatch, sql(ZERO), sql("SELECT nope FROM schools"), sql("SELECT nope2 FROM schools"))
+    p = predict(example, "m", retry_on_suspicious=True)
+    assert [a["status"] for a in p.attempts] == ["suspicious", "error", "error"]
+    assert p.sql == ZERO
+
+
 def test_stops_at_max_attempts_and_keeps_last_sql(monkeypatch, example):
     use(monkeypatch, *[sql(f"SELECT bad{i} FROM schools") for i in range(3)])
     p = predict(example, "m", max_attempts=3)
@@ -131,6 +179,13 @@ def test_revise_prompt_does_not_grow_with_history(monkeypatch, example):
 def test_choose_final_prefers_last_ok_over_later_error():
     attempts = [{"sql": "A", "status": "ok"}, {"sql": "B", "status": "error"}]
     assert choose_final(attempts) == "A"
+
+
+def test_choose_final_order_ok_then_suspicious_then_empty():
+    attempts = [{"sql": "A", "status": "ok"}, {"sql": "B", "status": "suspicious"},
+                {"sql": "C", "status": "empty"}]
+    assert choose_final(attempts) == "A"
+    assert choose_final(attempts[1:]) == "B"
 
 
 def test_choose_final_prefers_empty_over_error():

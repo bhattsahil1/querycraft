@@ -170,7 +170,9 @@ def test_agent_settings_recorded_only_for_agent():
     agent = evaluate.run_config_record(RunConfig("agent", "m", "dev", max_attempts=2), 1)
     assert agent["max_attempts"] == 2 and agent["agent_version"] == "v1"
     assert evaluate.run_name(RunConfig("agent", "m", "dev", retry_on_empty=False)).endswith("_dev_a3_noempty")
-    assert agent["max_steps"] is None
+    assert agent["max_steps"] is None and agent["retry_on_suspicious"] is False
+    assert base["retry_on_suspicious"] is None
+    assert evaluate.run_name(RunConfig("agent", "m", "dev", retry_on_suspicious=True)).endswith("_dev_a3_susp")
 
 
 def test_react_settings_recorded_only_for_react():

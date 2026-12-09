@@ -2,6 +2,7 @@
 
     START -> generate -> execute -> route --ok--------------------------------> END
                             ^          |-- error / empty / no SQL, attempts left --> revise
+                            |          |-- suspicious (single 0 or NULLs), if enabled --> revise
                             +----------------------------------------------------------+
 
 `generate` uses the baseline prompt unchanged, so any gain over the baseline comes only
@@ -41,6 +42,7 @@ class AgentConfig:
     model: str
     max_attempts: int = 3
     retry_on_empty: bool = True
+    retry_on_suspicious: bool = False  # rule-based critic: single 0 or NULLs in the result
 
 
 class AgentState(TypedDict, total=False):
@@ -48,8 +50,9 @@ class AgentState(TypedDict, total=False):
     base_messages: list[Message]  # the baseline prompt (system + user), fixed
     last_reply: str  # the model's latest raw reply
     sql: str  # SQL extracted from last_reply ("" if none)
-    status: str  # result of the latest execution: ok | empty | error | no_sql
+    status: str  # result of the latest execution: ok | suspicious | empty | error | no_sql
     error: str | None
+    suspicion: dict | None  # why a "suspicious" result looks wrong (feedback.suspicion)
     # Reducers: each node returns one-item lists, LangGraph appends them.
     attempts: Annotated[list[dict], operator.add]
     feedbacks: Annotated[list[str], operator.add]
@@ -92,12 +95,17 @@ def build_graph(cfg: AgentConfig):
         res = execute(state["db_path"], sql, timeout_s=settings.sql_timeout_s,
                       max_rows=FEEDBACK_ROWS)
         status = "error" if not res.ok else ("empty" if _is_empty(res.rows) else "ok")
-        attempt = {"sql": sql, "status": status, "error": res.error, "n_rows": len(res.rows)}
-        return {"status": status, "error": res.error, "attempts": [attempt]}
+        info = fb.suspicion(res.columns, res.rows) if status == "ok" else None
+        if info:
+            status = "suspicious"
+        attempt = {"sql": sql, "status": status, "error": res.error, "n_rows": len(res.rows),
+                   "suspicion": info["kind"] if info else None}
+        return {"status": status, "error": res.error, "suspicion": info, "attempts": [attempt]}
 
     def route(state: AgentState) -> str:
         status = state["status"]
-        if status == "ok" or (status == "empty" and not cfg.retry_on_empty):
+        if status == "ok" or (status == "empty" and not cfg.retry_on_empty) \
+                or (status == "suspicious" and not cfg.retry_on_suspicious):
             return "done"
         if len(state["attempts"]) >= cfg.max_attempts:
             return "done"
@@ -109,6 +117,8 @@ def build_graph(cfg: AgentConfig):
             text = fb.error_feedback(state["db_path"], sql, state["error"] or "")
         elif status == "empty":
             text = fb.empty_feedback(state["db_path"], sql)
+        elif status == "suspicious":
+            text = fb.suspicious_feedback(state["db_path"], sql, state["suspicion"])
         else:
             text = fb.NO_SQL_FEEDBACK
         repeat_of = _earlier_identical(state["attempts"])
@@ -135,8 +145,9 @@ def build_graph(cfg: AgentConfig):
 
 
 def choose_final(attempts: list[dict]) -> str:
-    """Last query that ran OK; else the last that ran but was empty; else the last SQL."""
-    for wanted in ("ok", "empty"):
+    """Last query that ran OK; else the last suspicious one; else the last that ran but was
+    empty; else the last SQL."""
+    for wanted in ("ok", "suspicious", "empty"):
         for a in reversed(attempts):
             if a["status"] == wanted:
                 return a["sql"]
@@ -174,8 +185,9 @@ class AgentPrediction:
 
 
 def predict(ex: Example, model: str, *, use_evidence: bool = True, max_attempts: int = 3,
-            retry_on_empty: bool = True) -> AgentPrediction:
-    cfg = AgentConfig(model=model, max_attempts=max_attempts, retry_on_empty=retry_on_empty)
+            retry_on_empty: bool = True, retry_on_suspicious: bool = False) -> AgentPrediction:
+    cfg = AgentConfig(model=model, max_attempts=max_attempts, retry_on_empty=retry_on_empty,
+                      retry_on_suspicious=retry_on_suspicious)
     state = build_graph(cfg).invoke({
         "db_path": str(ex.db_path),
         "base_messages": build_messages(ex, use_evidence=use_evidence),
