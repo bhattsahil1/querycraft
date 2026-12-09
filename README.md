@@ -19,6 +19,7 @@ actually lives in, similar existing values) and retries, up to 3 attempts in tot
 | Baseline (prompt v1) | Qwen2.5-Coder 7B | **58.0%** | 48.2–67.2% | 6 | 12.2 s | $0 |
 | Agent v1 (3 attempts) | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.9 s | $0 |
 | Agent v1, no empty-result retry | Qwen2.5-Coder 3B | 49.0% | 39.4–58.7% | 10 | 1.8 s | $0 |
+| Agent v1 (3 attempts) | Qwen2.5-Coder 7B | **60.0%** | 50.2–69.1% | 2 | 13.0 s | $0 |
 
 - **7B vs 3B: +17 points, significant** on a paired test (McNemar exact p = 0.005; 25 questions
   only the 7B solved, 8 only the 3B solved).
@@ -31,6 +32,12 @@ actually lives in, similar existing values) and retries, up to 3 attempts in tot
 - All of the gain comes from **error feedback**: of 29 failing queries, 8 became correct, 11 became
   valid but wrong, 10 still failed. Retrying on empty results rescued 0 of 9; turning it off keeps
   49.0% with 11% fewer LLM calls (143 vs 161).
+- **7B agent vs 7B baseline: +2 points, not significant** (McNemar exact p = 0.50; 2 questions
+  only the agent solved, 0 only the baseline solved) at 1.22 LLM calls per question. The 7B makes
+  few errors (6), so the loop has little to act on; both wins came from empty-result retries, and
+  one of them matched the gold result by luck (the model guessed a person's name from the value hint).
+- Takeaway: self-correction pays off when failures are *detectable* (errors, empty results). It
+  cannot see valid-but-wrong answers, which are most of the 7B's remaining failures (38 of 40).
 
 Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`; add
 `--method agent [--no-retry-empty]` for the agent), then
