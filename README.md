@@ -3,7 +3,7 @@
 A text-to-SQL data-analysis agent built with LangGraph, evaluated on the BIRD benchmark
 by execution accuracy, with cost and latency tracked per question.
 
-> Work in progress: M1 (baseline) and M2 (LangGraph agents) done; M3 (failure analysis) next.
+> Work in progress: M1 (baseline), M2 (LangGraph agents) and M3 (failure analysis) done; M4 (DSPy optimization) next.
 
 ## Results so far (BIRD dev subset, 100 questions)
 
@@ -90,6 +90,32 @@ Reproduce: `uv run python eval/run_eval.py --model qwen2.5-coder:3b` (or `:7b`; 
 `--method agent [--no-retry-empty] [--retry-suspicious]` for the workflow agent, `--method react`
 for ReAct), then
 `uv run python eval/compare_runs.py results/<run A> results/<run B>`.
+
+### Failure analysis
+
+All 89 failures of the best runs (3B 50%, 7B 61%) were labelled with one cause each, by hand
+(blind) and by gpt-oss-120b as a second annotator, then adjudicated. Full write-up:
+[docs/failure_analysis.md](docs/failure_analysis.md).
+
+| Cause | 3B | 7B |
+|---|---:|---:|
+| Schema linking: wrong or invented table/column | 17 | 10 |
+| Logic: aggregate, grouping, formula | 10 | 4 |
+| Join: wrong path or key | 8 | 5 |
+| Ambiguous question | 5 | 6 |
+| Output format: extra columns, rounding, LIMIT | 3 | 7 |
+| Gold query wrong | 4 | 5 |
+| Filter value | 3 | 2 |
+
+- Schema linking is the largest cause for both models; the larger model fixes logic and join
+  errors but not schema linking.
+- About one failure in five (20 of 89; 15 of the 100 questions) is a wrong or ambiguous gold query,
+  so small differences on dev-100 are within benchmark noise.
+- About a third of failures on questions with a hint ignore or contradict the hint.
+- The M2 agent's fixes were all detectable failures (8 of the 3B's 9 were queries that did not run);
+  no query that ran but answered the wrong question was repaired.
+- The LLM annotator is reliable for the hint flag (kappa 0.77) but not for causes (kappa 0.40); a
+  local 7B labeller was rejected (kappa 0.21).
 
 ## Setup
 

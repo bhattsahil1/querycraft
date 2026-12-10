@@ -1,0 +1,131 @@
+{
+  "source": "failures.jsonl",
+  "seed": 42,
+  "items": [
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 321,
+      "symptom": "invalid_sql"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 133,
+      "symptom": "invalid_sql"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 25,
+      "symptom": "invalid_sql"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 630,
+      "symptom": "empty_result"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 539,
+      "symptom": "empty_result"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 290,
+      "symptom": "empty_result"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 1390,
+      "symptom": "empty_result"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 1392,
+      "symptom": "extra_columns"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 188,
+      "symptom": "extra_columns"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 1114,
+      "symptom": "numeric_close"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 1038,
+      "symptom": "missing_columns"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 805,
+      "symptom": "too_many_rows"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 102,
+      "symptom": "too_few_rows"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 25,
+      "symptom": "partial_overlap"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 129,
+      "symptom": "different_columns"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 1040,
+      "symptom": "different_columns"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 915,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 905,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 88,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 1221,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 890,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 300,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 1285,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195841_agent_ollama_qwen2.5-coder-7b_dev_a3_susp",
+      "question_id": 683,
+      "symptom": "disjoint"
+    },
+    {
+      "run": "20261209-195445_agent_ollama_qwen2.5-coder-3b_dev_a3_susp",
+      "question_id": 1163,
+      "symptom": "disjoint"
+    }
+  ]
+}

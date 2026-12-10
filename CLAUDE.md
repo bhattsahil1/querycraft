@@ -107,7 +107,11 @@ tests/
   critics measured as classifiers (7B: 86% precision, 19% recall; 3B: 56% / 16%); rule critic
   "single 0 or NULL" in the loop gives 3B 50.0%, 7B 61.0% (best). Repair, not detection, is the
   bottleneck. Self-consistency voting deferred (candidate for M4 comparison).
-- [ ] M3 Failure analysis
+- [x] M3 Failure analysis (2026-12-10): 89 failures of the best M2 runs labelled with a 9-cause
+  codebook by hand (blind) and by gpt-oss-120b (Groq free tier), disagreements adjudicated with DB
+  checks. Schema linking leads (27), then logic (14), join (13); 20 of 89 are wrong/ambiguous gold.
+  ~1/3 of hinted failures ignore the hint. LLM annotator: cause kappa 0.40, hint kappa 0.77; local 7B
+  labeller rejected (0.21). See docs/failure_analysis.md; labels in eval/labels/.
 - [ ] M4 DSPy optimization
 - [ ] M5 Python sandbox
 - [ ] M6 Polish
