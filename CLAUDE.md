@@ -100,18 +100,13 @@ tests/
 - [x] M1 Baseline (2026-12-08): free local models via Ollama. Dev-100, prompt v1:
   Qwen2.5-Coder 3B 41.0% (29 SQL errors), 7B 58.0% (6 SQL errors); McNemar p = 0.005.
   Runs logged to MLflow; paired comparison in eval/compare_runs.py.
-- [ ] M2 LangGraph agent. In progress (2026-12-09): agent v1 (generate → execute → revise,
-  targeted feedback, max 3 attempts) with 3B: 49.0% vs baseline 41.0%, McNemar p = 0.008,
-  1.61 calls/question; empty-result retries add nothing for 3B (49.0% without, 143 vs 161 calls).
-  7B: 60.0% vs baseline 58.0%, p = 0.50 (not significant), 1.22 calls/question.
-  ReAct agent v1 (design B, `--method react`, tool calls parsed from text, max 6 steps), 3B:
-  35.0%, worse than the workflow (p = 0.013) and not different from baseline (p = 0.33);
-  3.92 calls/question.
-  Critic: evaluated as a classifier on 81 answers (eval/eval_critic.py): 3B LLM 56% precision /
-  16% recall, 7B LLM 86% / 19%, rule "single 0 or NULL" 100% / 16% (holds on 4 other runs).
-  Rule in the loop (`--retry-suspicious`): 3B 50.0%, 7B 61.0% (+1 each, 0 broken). Repair, not
-  detection, is the bottleneck; LLM critic loop not pursued. Next: M3 failure analysis, or
-  self-consistency voting.
+- [x] M2 LangGraph agent (2026-12-10): dev-100, compared against M1 with paired McNemar tests.
+  Workflow agent (generate → execute → revise, targeted feedback, max 3 attempts): 3B 49.0%
+  (vs 41.0%, p = 0.008), 7B 60.0% (vs 58.0%, p = 0.50). ReAct agent (tool calls parsed from text,
+  max 6 steps): 3B 35.0%, below the workflow (p = 0.013) at 3.92 calls/question. Critic: LLM
+  critics measured as classifiers (7B: 86% precision, 19% recall; 3B: 56% / 16%); rule critic
+  "single 0 or NULL" in the loop gives 3B 50.0%, 7B 61.0% (best). Repair, not detection, is the
+  bottleneck. Self-consistency voting deferred (candidate for M4 comparison).
 - [ ] M3 Failure analysis
 - [ ] M4 DSPy optimization
 - [ ] M5 Python sandbox

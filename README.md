@@ -3,7 +3,7 @@
 A text-to-SQL data-analysis agent built with LangGraph, evaluated on the BIRD benchmark
 by execution accuracy, with cost and latency tracked per question.
 
-> Work in progress: M1 (baseline) done; M2 (LangGraph agent) in progress.
+> Work in progress: M1 (baseline) and M2 (LangGraph agents) done; M3 (failure analysis) next.
 
 ## Results so far (BIRD dev subset, 100 questions)
 
