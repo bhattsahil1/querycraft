@@ -164,9 +164,10 @@ Adjudicating the 44 cause disagreements:
 
 | Outcome | Cases |
 |---|---:|
-| Human label kept | 39 |
+| Human label kept | 40 |
 | LLM label adopted | 4 |
-| Both wrong | 1 |
+
+Separately, in 1 of the 45 cases where the annotators agreed, both were wrong (below).
 
 The LLM's main systematic differences:
 - **It calls a wrong join key "schema_linking"** (7 cases). The codebook says `join`.
@@ -181,7 +182,7 @@ Of the 4 adopted LLM labels:
 - 1 applied the codebook's rule for a missing LIMIT.
 - 1 was a better category.
 
-The "both wrong" case (*q1040, 7B*) was one where both annotators agreed on "extra column". The
+The "both wrong" case (*q1040, 7B*): both annotators agreed on "extra column". The
 database showed that dropping the column still gives a different answer: the real bug is grouping
 by player name, which merges different players who share a name. Agreement between annotators is
 not proof of correctness.
