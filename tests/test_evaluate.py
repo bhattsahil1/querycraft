@@ -182,6 +182,14 @@ def test_react_settings_recorded_only_for_react():
     assert evaluate.run_name(RunConfig("react", "m", "dev", max_steps=4)).endswith("_dev_s4")
 
 
+def test_dspy_settings_recorded_only_for_dspy():
+    rec = evaluate.run_config_record(RunConfig("dspy", "m", "dev"), 1)
+    assert rec["dspy_program_version"] == "v1" and len(rec["dspy_fingerprint"]) == 8
+    assert rec["max_steps"] is None and rec["max_attempts"] is None
+    assert "dspy_version" not in evaluate.run_config_record(RunConfig("baseline", "m", "dev"), 1)
+    assert evaluate.run_name(RunConfig("dspy", "m", "dev")).endswith("_dspy_m_dev")
+
+
 def test_summary_counts_react_steps():
     recs = [{"correct": True, "difficulty": "simple", "outcome": "match", "llm": None,
              "finish": "submitted", "steps": [{"action": "run_sql"}, {"action": "submit_answer"}]},

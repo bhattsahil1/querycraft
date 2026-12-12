@@ -5,6 +5,7 @@ The CLI lives in eval/run_eval.py; everything testable lives here.
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import json
 import math
@@ -38,6 +39,8 @@ class RunConfig:
     retry_on_suspicious: bool = False
     # react only
     max_steps: int = 6
+    # dspy only: a saved (optimized) program; None = the unoptimized program
+    program: str | None = None
 
 
 def _baseline(ex: Example, cfg: RunConfig):
@@ -56,11 +59,25 @@ def _react(ex: Example, cfg: RunConfig):
     return react.predict(ex, cfg.model, use_evidence=cfg.use_evidence, max_steps=cfg.max_steps)
 
 
+def _dspy(ex: Example, cfg: RunConfig):
+    from querycraft import dspy_program  # imported lazily: DSPy is slow to import
+    return dspy_program.predict(ex, cfg.model, use_evidence=cfg.use_evidence,
+                                program=_dspy_program(cfg.program))
+
+
+@functools.lru_cache(maxsize=4)
+def _dspy_program(path: str | None):
+    from querycraft import dspy_program
+    return dspy_program.load_program(path) if path else dspy_program.SQLProgram()
+
+
 # Each method maps (example, RunConfig) -> a prediction with .sql, .raw_text,
 # .extraction_ok and .llm (an LLMResponse); multi-step methods may add .n_llm_calls,
 # .attempts (list of {"sql", "status", ...}) and .feedbacks; the ReAct agent has
 # .queries (every SQL it ran, recorded as attempts), .steps (its trace) and .finish.
-METHODS: dict[str, Callable] = {"baseline": _baseline, "agent": _agent, "react": _react}
+# The DSPy program adds .parse_error when DSPy could not read its fields from the reply.
+METHODS: dict[str, Callable] = {"baseline": _baseline, "agent": _agent, "react": _react,
+                                "dspy": _dspy}
 
 # Run-level outcomes on top of metrics.Outcome: the prediction never reached the database.
 NO_SQL = "no_sql"  # reply contained no SQL
@@ -119,8 +136,9 @@ def evaluate_example(ex: Example, cfg: RunConfig) -> dict:
                   feedbacks=getattr(pred, "feedbacks", None),
                   steps=getattr(pred, "steps", None), finish=getattr(pred, "finish", None))
     if not pred.extraction_ok:
+        error = getattr(pred, "parse_error", None) or "no SQL in reply"
         return {**record, "outcome": NO_SQL, "correct": False, "first_outcome": NO_SQL,
-                "first_correct": False, "error": "no SQL in reply", "pred_exec_s": 0.0}
+                "first_correct": False, "error": error, "pred_exec_s": 0.0}
 
     outcome, pred_res = _score(ex, pred.sql)
     # Also score the first attempt, to measure what the retries themselves changed.
@@ -259,6 +277,17 @@ def run_config_record(cfg: RunConfig, n: int) -> dict:
         record.update(react_version=REACT_VERSION, react_fingerprint=react_fingerprint())
     else:
         record.update(max_steps=None)
+    if cfg.method == "dspy":
+        import dspy
+
+        from querycraft import dspy_program
+        program = _dspy_program(cfg.program)
+        record.update(dspy_version=dspy.__version__,
+                      dspy_program_version=dspy_program.DSPY_PROGRAM_VERSION,
+                      dspy_fingerprint=dspy_program.program_fingerprint(program),
+                      dspy_n_demos=sum(len(p.demos) for p in program.predictors()))
+    else:
+        record.update(program=None)
     return record
 
 
@@ -296,4 +325,6 @@ def run_name(cfg: RunConfig) -> str:
         suffix += "_susp" if cfg.retry_on_suspicious else ""
     if cfg.method == "react":
         suffix += f"_s{cfg.max_steps}"
+    if cfg.method == "dspy" and cfg.program:
+        suffix += "_" + Path(cfg.program).stem
     return f"{stamp}_{cfg.method}_{model}_{cfg.split}{suffix}"

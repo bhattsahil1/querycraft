@@ -39,6 +39,7 @@ def main() -> None:
     p.add_argument("--retry-suspicious", action="store_true",
                    help="agent: also retry when the result is a single 0 or contains NULLs")
     p.add_argument("--max-steps", type=int, default=6, help="react: max model calls per question")
+    p.add_argument("--program", help="dspy: a saved program from eval/optimize.py (default: unoptimized)")
     args = p.parse_args()
 
     if args.split == "test" and not args.allow_test:
@@ -51,7 +52,9 @@ def main() -> None:
                     use_evidence=not args.no_evidence, limit=args.limit,
                     max_attempts=args.max_attempts, retry_on_empty=not args.no_retry_empty,
                     retry_on_suspicious=args.retry_suspicious,
-                    max_steps=args.max_steps)
+                    max_steps=args.max_steps, program=args.program)
+    if args.program and args.method != "dspy":
+        sys.exit("--program only applies to --method dspy")
     examples = load_split(args.split)
     n = min(len(examples), args.limit or len(examples))
     config = run_config_record(cfg, n)
@@ -67,6 +70,10 @@ def main() -> None:
     if cfg.method == "react":
         print(f"react {config['react_version']} ({config['react_fingerprint']}) | "
               f"max steps {cfg.max_steps}")
+    if cfg.method == "dspy":
+        print(f"dspy {config['dspy_version']} | program {config['dspy_program_version']} "
+              f"({config['dspy_fingerprint']}) | {cfg.program or 'unoptimized'} | "
+              f"{config['dspy_n_demos']} demos")
     print()
 
     correct = 0
